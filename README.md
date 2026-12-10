@@ -1,191 +1,81 @@
-## Hardware Setup:
+# Liver Ultrasound ROS: Multi-Sensor Dataset Generation with a KUKA iiwa
 
-<img width="2560" height="2054" alt="image" src="https://github.com/user-attachments/assets/4164b704-0fe6-403d-9a33-67aeb9fcf62e" />
+**ROS 1 pipeline that records time-synchronized robotic liver ultrasound data (dual Azure Kinect RGB-D, Clarius B-mode, iiwa joint states, audio) into a single MCAP dataset.**
 
+📘 **Setup, calibration and recording details: [TECHNICAL.md](TECHNICAL.md)**
 
-## Software Architecture:
+![Hardware setup](https://github.com/user-attachments/assets/4164b704-0fe6-403d-9a33-67aeb9fcf62e)
 
-<img width="1721" height="628" alt="image" src="https://github.com/user-attachments/assets/2ff8f2dc-5a09-45c2-89f9-8d7009fb3d8f" />
+<!-- TODO: replace/add a GIF of RViz (both Kinect streams + B-mode + robot) during a scan -->
 
+## Key facts
 
--------------
+| | |
+|---|---|
+| Robot | KUKA LBR iiwa (ROS via `iiwa_stack`, MoveIt) |
+| Cameras | 2× Azure Kinect: eye-on-base + eye-in-hand, hand-eye calibrated |
+| Ultrasound | Clarius wireless probe, B-mode stream at 10 fps |
+| Recorded streams | RGB + depth (×2 cameras), B-mode, iiwa joint positions, optional microphone |
+| Dataset format | MCAP (one file per scan session) |
+| Stack | ROS 1 Noetic, Ubuntu 20.04, MoveIt, `easy_handeye`, Python/C++ |
 
-# Building the project (tested only on Ubuntu 20.04)
+<!-- TODO: add measured results with baselines, e.g. calibration reprojection error, sync offset between streams (ms), #scans / #hours recorded, dataset size -->
 
-```bash
-cd catkin_ws
-catkin_make
-source devel/setup.bash
-```
+## Architecture
 
+![Software architecture](https://github.com/user-attachments/assets/2ff8f2dc-5a09-45c2-89f9-8d7009fb3d8f)
 
--------------
+| Package | Role |
+|---|---|
+| `iiwa_*` | iiwa driver, description, MoveIt config, trajectory record/replay |
+| `azure_kinect_ros_driver` | RGB-D streams from both cameras |
+| `easy_handeye` | Hand-eye calibration (eye-on-base and eye-in-hand) |
+| `capture_clarius_ultrasound` | Clarius Cast driver node and probe-tip TF |
+| `rear_mic_recorder` | Audio capture |
+| `mcap_dataset_recorder` | Synchronized recording of all topics to MCAP |
 
-# iiwa Robot Setup
+## Quickstart
 
-Connecting Robot to PC and PC to Internet:
-
-top port --> robot ethernet cable
-
-bottom port --> ethernet (see settings)
-
-![Network Settings](https://github.com/user-attachments/assets/2c043130-ce78-4c95-8d98-d15a85aa4081)
-
-**To record a trajectory with joint positions using the `iiwa_msgs` format:**
-```bash
-roslaunch iiwa_trajectory record_joint_positions.launch
-
-```
-
-**To replay the trajectory:**
-
-```bash
-roslaunch iiwa_trajectory replay_joint_positions.launch bag:=/home/aorta-scan/fyassine/auto_liver_ultrasound/data/recorded_joint_positions_iiwa.bag
-
-```
-
----
-
-## Camera Calibration
-
-### 1. Drivers and Settings
-
-* **Install K4a driver for Kinect:**
-* **Update GRUB usbfs limit:** *(Reference: [Azure Kinect ROS Driver Issue #97](https://github.com/microsoft/Azure_Kinect_ROS_Driver/issues/97))* By default, Linux limits image capturing to a maximum of 16 MB. To increase this:
-1. Open `/etc/default/grub`.
-2. Change `GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"` to:
-```bash
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash usbcore.usbfs_memory_mb=1000"
-
-```
-
-
-3. Update GRUB: `sudo update-grub`
-4. Restart your PC: `sudo reboot`
-5. Verify the change by running: `cat /sys/module/usbcore/parameters/usbfs_memory_mb` (it should return `1000`).
-
-
-
-> **Note:** Beware of bandwidth limitations when running two Kinect cameras simultaneously. Connect the two cables of each camera to separate USB buses (e.g., 2 at the top PCIe and 2 at the bottom).
-
-### 2. Calibrate Cameras Separately
-
-*(More details at: [IFL_calibration GitHub](https://github.com/Chiararipiemon/IFL_calibration))*
-
-* **Find Serial Numbers:** To find the correct serial number for **EOB** (eye-on-base) or **EIH** (eye-in-hand), use the `k4aviewer` GUI or run:
-```bash
-k4arecorder --list
-
-```
-
-
-* **Launch Calibration:** Use the serial number in the launch command:
-```bash
-roslaunch easy_handeye publish_eob_inside_moveit.launch sensor_sn:=000187504512
-
-```
-
-
-* **File Locations:**
-* **Default storage:** `/home/aorta-scan/.ros/easy_handeye/`
-* **Current setup files:** `/home/aorta-scan/fyassine/auto_liver_ultrasound/catkin_ws/src/easy_handeye/easy_handeye/launch/calib_files`
-
-
-
-### 3. Test Calibration in MoveIt
-
-Run the following command to verify the dual camera setup:
+Tested on Ubuntu 20.04 with ROS Noetic. Requires the physical setup (iiwa, 2 Kinects, Clarius probe); see [TECHNICAL.md](TECHNICAL.md) for hardware and network configuration.
 
 ```bash
-roslaunch easy_handeye publish_dual_inside_moveit.launch enable_eob:=true eih_serial_no:=000188401612 eob_serial_no:=000187504512
+# 1. Build
+cd catkin_ws && catkin_make && source devel/setup.bash
 
-```
-
----
-
-## Microphone
-
-Run the following command to record audio from the default microphone configured in your system settings:
-
-```bash
-roslaunch rear_mic_recorder record_rear_mic.launch
-
-```
-
----
-
-## Clarius Ultrasound Probe
-
-* **Password:** `msot`
-* **Network Setup:** Enable "Prefer Wireless LAN" and under "Clarius Cast" select "Research (5828)".
-
-When launching the Clarius probe node, remember to export this path first:
-
-Use password "msot"
-Enable "Prefer Wireless LAN" and under "Clarius Cast" select "Research (5828)"
-When launching the clarius probe node, remember to run:
-```bash
-export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libffi.so.7
-```
-
-```
-
-**To record the probe video stream at 10 fps run:**
-
-```bash
-rostopic pub -r 10 /clarius/request_image std_msgs/Empty '{}'
-
-```
-
-
-
------------------------------------
-
-# Record the MCAP dataset
-
-In separate terminals, run the following commands in order:
-
-```bash
+# 2. Bring up robot, calibrated cameras and probe (separate terminals)
 roscore
-roslaunch easy_handeye publish_dual_inside_moveit.launch enable_eob:=true eih_serial_no:=000188401612 eob_serial_no:=000187504512
+roslaunch easy_handeye publish_dual_inside_moveit.launch enable_eob:=true eih_serial_no:=<EIH_SN> eob_serial_no:=<EOB_SN>
 roslaunch capture_clarius_ultrasound publish_probe_tip_tf.launch
-rosrun capture_clarius_ultrasound clarius_driver_node.py --ip 10.23.0.73   --port 5828 
+rosrun capture_clarius_ultrasound clarius_driver_node.py --ip <PROBE_IP> --port 5828
+
+# 3. Record
 rostopic pub -r 10 /clarius/request_image std_msgs/Empty '{}'
-
-```
-
-Check inside RViz if the following nodes are publishing correctly:
-
-* `/base_camera/rgb/image_raw`
-* `/hand_camera/rgb/image_raw`
-* `/clarius/bmode`
-
-After verifying, start the recording:
-
-```bash
 roslaunch mcap_dataset_recorder record_mcap_dataset.launch
-
 ```
 
-**The MCAP file contains:**
+## Design decisions and trade-offs
 
-* `/base_camera/rgb/image_raw`
-* `/base_camera/depth_to_rgb/image_raw`
-* `/hand_camera/rgb/image_raw`
-* `/hand_camera/depth_to_rgb/image_raw`
-* `/clarius/bmode`
-* `/iiwa/state/JointPosition`
-* `/iiwa/state/JointPosition_standard`
+- **MCAP as the dataset container:** one self-describing, indexed file holds all streams with their timestamps, so a scan can be replayed or converted to other formats later.
+- **Two cameras (eye-on-base + eye-in-hand):** the fixed view gives global patient/robot context; the hand-mounted view gives close-up probe-skin contact. Cost: two hand-eye calibrations and USB bandwidth limits (each Kinect needs its own USB bus).
+- **Hand-eye calibration with `easy_handeye` inside MoveIt:** reuses the robot model and planning scene instead of a custom calibration stack.
+- **Wireless Clarius probe in research mode:** raw B-mode frames over the network, no cable on the end-effector; trade-off is a driver dependent on the vendor's Cast library.
+- **Software-triggered ultrasound frames:** frames are requested at a fixed 10 fps, which keeps the dataset rate predictable.
 
-Run the following to record the audio from the default microphone in a separate file:
+## Limitations and future work
 
+- Ultrasound image → robot pose transformation (probe calibration) is not yet implemented.
+- Offset between end-effector and ArUco marker center is not yet measured.
+- Tested only on Ubuntu 20.04 / ROS Noetic; no Docker image yet.
+- Some launch files and docs still contain lab-specific paths and serial numbers.
+- Planned: autonomous scanning, Docker setup, dataset conversion tools.
 
+## My role and context
 
-```bash
-roslaunch rear_mic_recorder record_rear_mic.launch
+<!-- TODO: fill in -->
+- **Context:** [chair / lab, university, e.g. master's thesis or research project], [time frame]
+- **Team:** [solo / team of N]
+- **What I built:** [e.g. multi-sensor integration, Clarius driver node, MCAP recorder, calibration workflow, dataset recording protocol]
 
-```
+## Acknowledgements
 
-What is missing:
-- Transformation from the ultrasound image to the pose of the robot
-- Distance between end-effector and center of the aruco marker
+Builds on [iiwa_stack](https://github.com/IFL-CAMP/iiwa_stack), [easy_handeye](https://github.com/IFL-CAMP/easy_handeye), [Azure_Kinect_ROS_Driver](https://github.com/microsoft/Azure_Kinect_ROS_Driver) and [IFL_calibration](https://github.com/Chiararipiemon/IFL_calibration). Third-party packages keep their original licenses.
