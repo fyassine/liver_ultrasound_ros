@@ -4,7 +4,7 @@
 
 📘 **Setup, calibration and recording details: [TECHNICAL.md](TECHNICAL.md)**
 
-![Hardware setup](https://github.com/user-attachments/assets/4164b704-0fe6-403d-9a33-67aeb9fcf62e)
+![Hardware setup](docs/hardware_setup_annotated.png)
 
 <!-- TODO: replace/add a GIF of RViz (both Kinect streams + B-mode + robot) during a scan -->
 
